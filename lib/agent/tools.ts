@@ -7,7 +7,7 @@ import {
   type MetricFilter,
   type MetricCitation,
 } from "@/lib/workout-metrics";
-import { searchWorkouts as searchWorkoutText } from "@/lib/workout-utils";
+import { exerciseLabel, searchWorkouts as searchWorkoutText } from "@/lib/workout-utils";
 
 // Transport-agnostic read/compute tool layer (R8/KTD5). Each tool is a pure async function of
 // (reader, args) -> structured result. NO imports of `ai`, Next, or the Supabase client — the
@@ -31,7 +31,7 @@ function summarize(w: Workout) {
     workout_type: w.workout_type,
     event_focus: w.event_focus,
     exercises: (w.exercises || []).map((e) => ({
-      description: e.description,
+      description: exerciseLabel(e),
       distance: e.distance,
       reps: e.reps,
       sets: e.sets,
@@ -115,7 +115,7 @@ export async function semanticSearch(
       date_iso: h.date_iso,
       workout_type: h.workout_type,
       event_focus: h.event_focus,
-      exercises: (h.exercises || []).map((e) => ({ description: e.description, times: e.times, rest: e.rest, notes: e.notes })),
+      exercises: (h.exercises || []).map((e) => ({ description: exerciseLabel(e), times: e.times, rest: e.rest, notes: e.notes })),
       technical_cues: h.technical_cues,
       personal_notes: h.personal_notes,
     })),

@@ -55,7 +55,10 @@ export default function UploadPage() {
   // today); workout type and events carried forward from the last manual save.
   function blankManualWorkout(): ExtractedWorkout {
     const c = carryRef.current;
-    const dateIso = resolveEntryDateIso(c.date_iso, anchorYear, new Date().toISOString().slice(0, 10));
+    // Match the local training day when choosing a column from a weekly lift sheet.
+    const now = new Date();
+    const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    const dateIso = resolveEntryDateIso(c.date_iso, anchorYear, today);
     return {
       date: formatDateLabel(dateIso),
       date_iso: dateIso,
@@ -78,6 +81,10 @@ export default function UploadPage() {
     }, 2800);
     return () => clearInterval(interval);
   }, [state]);
+
+  useEffect(() => () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
+  }, [imagePreview]);
 
   async function handleFile(file: File) {
     setEntryMode("photo");
@@ -109,13 +116,15 @@ export default function UploadPage() {
       setState("confirm");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
+      setImagePreview("");
+      setImagePath("");
       setState("capture");
     }
   }
 
-  async function handleSave(index: number) {
+  async function handleSave(index: number, workout: ExtractedWorkout, path?: string) {
     if (saving) return; // guard against double-submit in the rapid-repeat loop
-    const workout = workouts[index];
+    setError("");
     // Block saving an unsortable date — it would persist but vanish from the feed.
     if (!isValidDateIso(workout.date_iso)) {
       setToast("Pick a valid date before saving");
@@ -138,10 +147,10 @@ export default function UploadPage() {
           personal_notes: workout.personal_notes,
           raw_text: workout.raw_text,
           flags: workout.flags,
-          image_path: imagePath,
+          image_path: path || null,
         }),
       });
-      if (!res.ok) throw new Error((await res.text()) || "Couldn't save workout");
+      if (!res.ok || res.redirected) throw new Error("Couldn’t save this entry. Check your connection and try again.");
 
       // Carry the confirmed date/type/events forward for the next entry (either mode).
       carryRef.current = {
@@ -183,6 +192,7 @@ export default function UploadPage() {
     return (
       <div className="px-5 pt-14 flex flex-col items-center justify-center min-h-[70dvh] animate-fade-in">
         {imagePreview && (
+          /* eslint-disable-next-line @next/next/no-img-element */
           <img
             src={imagePreview}
             alt="Preview"
@@ -202,9 +212,9 @@ export default function UploadPage() {
   // Confirm state
   if (state === "confirm") {
     return (
-      <div className="px-5 pt-14 pb-8 animate-fade-in-up">
+      <div className="mx-auto max-w-[430px] px-5 pt-14 pb-8 animate-fade-in-up">
         <h1 className="text-title mb-8">
-          {workouts.length === 1
+          {entryMode === "manual" ? "New entry" : workouts.length === 1
             ? "Confirm entry"
             : `Confirm ${workouts.length} entries`}
         </h1>
@@ -243,26 +253,29 @@ export default function UploadPage() {
             {(() => {
               const props = {
                 workout: w,
-                imagePreview: i === 0 ? imagePreview : undefined,
                 onChange: (updated: ExtractedWorkout) => {
                   const next = [...workouts];
                   next[i] = updated;
                   setWorkouts(next);
                 },
-                onSave: () => handleSave(i),
                 saving,
               };
               // Photo review uses the always-editable card; manual entry keeps the
               // shorthand-driven form.
               return entryMode === "photo" ? (
-                <WorkoutReviewCard {...props} />
+                <WorkoutReviewCard
+                  {...props}
+                  imagePreview={i === 0 ? imagePreview : undefined}
+                  onSave={() => handleSave(i, w, imagePath)}
+                />
               ) : (
-                <WorkoutForm {...props} />
+                <WorkoutForm {...props} onSave={(entry, path) => handleSave(i, entry, path)} />
               );
             })()}
           </div>
         ))}
 
+        {error && <p role="alert" className="mt-3 text-caption text-[var(--color-danger)]">{error}</p>}
         <Toast message={toast} visible={!!toast} onDone={() => setToast("")} />
       </div>
     );
@@ -296,70 +309,48 @@ export default function UploadPage() {
           </div>
         )}
 
-        {/* Backfill year anchor (optional) — defaults the year for new entries + extraction */}
-        <div className="w-full max-w-[320px] mb-6">
-          <label className="text-label mb-1.5 block">backfill year (optional)</label>
-          <input
-            type="number"
-            inputMode="numeric"
-            value={anchorYear}
-            onChange={(e) => setAnchorYear(e.target.value)}
-            placeholder="e.g. 2025"
-            className="w-full px-3 py-2.5 rounded-[var(--radius-sm)] glass-input text-[15px] outline-none"
-          />
-          <p className="text-caption text-[var(--color-muted)] mt-1">
-            Sets the default year for new entries and photo extraction.
-          </p>
-        </div>
-
-        {/* Camera target area */}
-        <button
-          onClick={() => cameraRef.current?.click()}
-          className="w-full aspect-[4/3] max-w-[320px] rounded-[20px] glass flex flex-col items-center justify-center gap-4 active:scale-[0.97] transition-all"
-        >
-          <div className="w-16 h-16 rounded-full bg-white/10 border border-white/15 flex items-center justify-center">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--color-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14.5 4h-5L7.5 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.5L14.5 4z" />
-              <circle cx="12" cy="13" r="3" />
-            </svg>
-          </div>
-          <div className="text-center">
-            <p className="text-subheading text-[var(--color-text)]">
-              Snap your notebook
-            </p>
-            <p className="text-caption text-[var(--color-muted)] mt-1">
-              Take a photo of your workout page
-            </p>
-          </div>
-        </button>
-
-        {/* Divider */}
-        <div className="flex items-center gap-4 w-full max-w-[320px] my-6">
-          <div className="flex-1 h-px bg-[var(--color-border)]" />
-          <span className="text-caption text-[var(--color-muted)]">or</span>
-          <div className="flex-1 h-px bg-[var(--color-border)]" />
-        </div>
-
-        {/* Secondary options */}
-        <div className="w-full max-w-[320px] space-y-2">
-          <button
-            onClick={() => fileRef.current?.click()}
-            className="w-full py-3 text-[14px] text-center text-[var(--color-secondary)] glass-button rounded-[var(--radius)] min-h-[44px] active:scale-[0.98] transition-all"
-          >
-            Choose from library
-          </button>
+        <div className="w-full max-w-[340px]">
+          <h1 className="text-title mb-6">New entry</h1>
           <button
             onClick={() => {
               setEntryMode("manual");
+              setError("");
               carryRef.current = { date_iso: "", workout_type: "Practice", event_focus: [] };
               setEntryKey((k) => k + 1);
               setWorkouts([blankManualWorkout()]);
               setState("confirm");
             }}
-            className="w-full py-3 text-[14px] text-center text-[var(--color-muted)] min-h-[44px] active:opacity-50 transition-opacity"
+            className="w-full flex items-center gap-3 text-left py-4 px-4 glass-button rounded-[var(--radius)] active:scale-[0.98] transition-transform"
           >
-            Write it manually
+            <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+              <path d="M15 5l4 4M17 3a2.83 2.83 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
+            </svg>
+            <span>
+              <span className="block text-subheading">Write it manually</span>
+              <span className="block mt-1 text-caption text-[var(--color-secondary)]">You can add lifts from a photo as you go.</span>
+            </span>
           </button>
+
+          <p className="text-label mt-8 mb-2">Scan a full workout</p>
+          <div className="flex gap-2">
+            <button onClick={() => cameraRef.current?.click()}
+              className="flex-1 min-h-11 glass-input rounded-[var(--radius-sm)] text-caption">
+              Take a photo
+            </button>
+            <button onClick={() => fileRef.current?.click()}
+              className="flex-1 min-h-11 glass-input rounded-[var(--radius-sm)] text-caption">
+              Choose from library
+            </button>
+          </div>
+
+          <details className="mt-6 text-caption text-[var(--color-secondary)]" open={!!anchorYear || undefined}>
+            <summary className="cursor-pointer py-3">Backfill year (optional)</summary>
+            <input type="number" inputMode="numeric" aria-label="Backfill year"
+              value={anchorYear} onChange={(e) => setAnchorYear(e.target.value)}
+              placeholder="e.g. 2025"
+              className="w-full px-3 py-2.5 rounded-[var(--radius-sm)] glass-input text-[15px] outline-none" />
+            <p className="mt-1">Sets the default year for new entries and photo scans.</p>
+          </details>
         </div>
       </div>
 

@@ -1,3 +1,4 @@
+import { exerciseLabel } from "@/lib/workout-utils";
 import { openai } from "@ai-sdk/openai";
 import { embed } from "ai";
 import type { Workout, ExtractedWorkout } from "./types";
@@ -21,7 +22,7 @@ export function workoutEmbeddingText(w: EmbeddingSource): string {
   lines.push(`${w.date} — ${w.workout_type}`);
   if (w.event_focus?.length) lines.push(`Events: ${w.event_focus.join(", ")}`);
   for (const ex of w.exercises || []) {
-    let line = ex.description || "";
+    let line = exerciseLabel(ex) || "";
     if (ex.times?.length) line += ` (${ex.times.join(", ")})`;
     if (ex.rest) line += ` rest ${ex.rest}`;
     if (ex.notes) line += ` — ${ex.notes}`;

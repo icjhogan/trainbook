@@ -1,5 +1,6 @@
 "use client";
 
+import { exerciseLabel } from "@/lib/workout-utils";
 import type { Workout } from "@/lib/types";
 import { WorkoutPill } from "./workout-pill";
 import { getTypeColor } from "@/lib/workout-colors";
@@ -55,7 +56,7 @@ export function WorkoutRow({ workout, onTap, highlight = "" }: WorkoutRowProps) 
           ))}
           {firstExercise && (
             <span className="text-[12px] text-[var(--color-muted)] truncate ml-0.5">
-              {highlightText(firstExercise.description, highlight)}
+              {highlightText(exerciseLabel(firstExercise), highlight)}
               {exerciseCount > 1 && ` +${exerciseCount - 1}`}
             </span>
           )}

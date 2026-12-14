@@ -2,40 +2,52 @@
 
 import { useState } from "react";
 import type { Exercise, ExtractedWorkout } from "@/lib/types";
+import { LiftEditor, LiftPhoto, useLiftPhoto } from "./lift-photo";
+import { WorkoutPhoto } from "./workout-photo";
+import { isValidDateIso } from "@/lib/workout-utils";
+import { appendExercises } from "@/lib/lift-import";
 import { DateField } from "./date-field";
 import { EventFocusInput } from "./event-focus-input";
 import { parseWorkoutShorthand } from "@/lib/workout-shorthand";
 
 interface WorkoutFormProps {
   workout: ExtractedWorkout;
-  imagePreview?: string;
+  imagePath?: string | null;
   onChange: (workout: ExtractedWorkout) => void;
-  onSave: () => void;
+  onSave: (entry: ExtractedWorkout, path?: string) => void;
   saving: boolean;
 }
 
 export function WorkoutForm({
   workout,
-  imagePreview,
+  imagePath,
   onChange,
   onSave,
   saving,
 }: WorkoutFormProps) {
-  const [imageExpanded, setImageExpanded] = useState(false);
+  const draft = useLiftPhoto(workout.date_iso);
   const [shorthand, setShorthand] = useState("");
+  const [baseExercises, setBaseExercises] = useState<Exercise[]>([]);
 
-  // Live shorthand -> structured exercises. Typing replaces the exercise list (and the
-  // workout type when a known prefix is present); editing the fields below fine-tunes it.
-  // An empty box is a no-op so it never clobbers already-populated exercises.
+  // Each new quick-add appends to previously edited exercises. Only the rows
+  // produced by this round of typing are replaced on the next keystroke.
   function applyShorthand(text: string) {
+    const base = shorthand ? baseExercises : workout.exercises;
+    if (!shorthand) setBaseExercises(base);
     setShorthand(text);
-    if (!text.trim()) return;
     const parsed = parseWorkoutShorthand(text);
     onChange({
       ...workout,
-      exercises: parsed.exercises,
+      exercises: appendExercises(base, parsed.exercises),
       workout_type: parsed.workoutType ?? workout.workout_type,
     });
+  }
+
+  function save() {
+    if (saving || draft.busy) return;
+    const lifts = draft.photo?.lifts ?? [];
+    if (isValidDateIso(workout.date_iso)) draft.submitted();
+    onSave({ ...workout, exercises: appendExercises(workout.exercises, lifts) }, draft.photo?.path);
   }
 
   function updateField<K extends keyof ExtractedWorkout>(
@@ -58,23 +70,7 @@ export function WorkoutForm({
     "w-full px-3 py-2.5 rounded-[var(--radius-sm)] glass-input text-[15px] outline-none placeholder:text-[var(--color-muted)]";
 
   return (
-    <div className="space-y-6">
-      {/* Image thumbnail */}
-      {imagePreview && (
-        <button
-          onClick={() => setImageExpanded(!imageExpanded)}
-          className="w-full overflow-hidden rounded-[var(--radius)]"
-        >
-          <img
-            src={imagePreview}
-            alt="Notebook page"
-            className={`w-full transition-all duration-300 ${
-              imageExpanded ? "max-h-[500px]" : "max-h-28 object-cover"
-            }`}
-          />
-        </button>
-      )}
-
+    <fieldset disabled={saving} className="min-w-0 space-y-6">
       {/* Date — prominent and first; the picker drives date_iso, the label is derived */}
       <div>
         <label className="text-label mb-1.5 block">date</label>
@@ -127,10 +123,21 @@ export function WorkoutForm({
           className={`${inputClass} resize-none font-mono text-[13px] mb-1`}
         />
         <p className="text-caption text-[var(--color-muted)] mb-3">
-          Type shorthand to fill the exercises below — edit any field to fine-tune.
+          Separate exercises with a semicolon or a new line.
         </p>
         <div className="space-y-2">
-          {workout.exercises.map((ex, i) => (
+          {workout.exercises.map((ex, i) => ex.kind === "lift" ? (
+            <LiftEditor key={i} lift={ex}
+              onChange={(next) => {
+                setShorthand("");
+                updateField("exercises", workout.exercises.map((row, j) => i === j ? next : row));
+              }}
+              onRemove={() => {
+                setShorthand("");
+                updateField("exercises", workout.exercises.filter((_, j) => i !== j));
+              }}
+            />
+          ) : (
             <div
               key={i}
               className="glass-input rounded-[var(--radius-sm)] p-3 space-y-1.5"
@@ -168,6 +175,7 @@ export function WorkoutForm({
             </div>
           ))}
         </div>
+        {imagePath ? <WorkoutPhoto path={imagePath} /> : <LiftPhoto draft={draft} />}
       </div>
 
       {/* Technical Cues */}
@@ -205,12 +213,12 @@ export function WorkoutForm({
 
       {/* Save */}
       <button
-        onClick={onSave}
-        disabled={saving}
+        onClick={save}
+        disabled={saving || draft.busy}
         className="w-full py-3.5 rounded-[var(--radius)] bg-[var(--color-accent)] text-[var(--color-bg)] text-[15px] font-semibold min-h-[50px] active:scale-[0.98] disabled:opacity-40"
       >
         {saving ? "Saving..." : "Save Entry"}
       </button>
-    </div>
+    </fieldset>
   );
 }

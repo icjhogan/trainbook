@@ -1,5 +1,6 @@
 "use client";
 
+import { exerciseLabel } from "@/lib/workout-utils";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { ChatMessage } from "./chat-message";
@@ -314,7 +315,7 @@ export function ChatPanel({ open, onClose }: ChatPanelProps) {
       const w = attachedWorkout;
       const exercises = (w.exercises || [])
         .map((ex) => {
-          let line = ex.description;
+          let line = exerciseLabel(ex);
           if (ex.times?.length) line += ` (${ex.times.join(", ")})`;
           return `- ${line}`;
         })
