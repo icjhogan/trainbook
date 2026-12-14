@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
-import { buildExtractionPrompt } from "@/lib/extraction-prompt";
+import { parseLifts } from "@/lib/lift-import";
+import { buildExtractionPrompt, buildLiftPrompt } from "@/lib/extraction-prompt";
 import { rateLimit, EXTRACT_LIMIT } from "@/lib/rate-limit";
 import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
@@ -11,7 +12,7 @@ const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4MB (under Claude's 5MB limit)
 const MAX_DIMENSION = 2048;
 
 async function resizeIfNeeded(buffer: ArrayBuffer): Promise<Buffer> {
-  let img = sharp(Buffer.from(buffer));
+  let img = sharp(Buffer.from(buffer)).rotate();
   const metadata = await img.metadata();
 
   // Resize if dimensions are too large
@@ -52,8 +53,10 @@ export async function POST(request: NextRequest) {
 
   let imagePath: unknown;
   let anchorYear: unknown;
+  let mode: unknown;
+  let dateIso: unknown;
   try {
-    ({ imagePath, anchorYear } = await request.json());
+    ({ imagePath, anchorYear, mode, dateIso } = await request.json());
   } catch {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
@@ -123,7 +126,7 @@ export async function POST(request: NextRequest) {
               },
               {
                 type: "text",
-                text: buildExtractionPrompt(anchor),
+                text: mode === "lifts" ? buildLiftPrompt(dateIso) : buildExtractionPrompt(anchor),
               },
             ],
           },
@@ -145,6 +148,10 @@ export async function POST(request: NextRequest) {
         rawText = rawText.slice(0, -3);
       }
       rawText = rawText.trim();
+    }
+
+    if (mode === "lifts") {
+      return NextResponse.json({ exercises: parseLifts(JSON.parse(rawText)) });
     }
 
     const workouts = JSON.parse(rawText);

@@ -1,8 +1,10 @@
 "use client";
 
+import { exerciseLabel, isValidDateIso } from "@/lib/workout-utils";
 import { useState, useRef, useEffect } from "react";
-import type { Workout } from "@/lib/types";
+import type { ExtractedWorkout, Workout } from "@/lib/types";
 import { WorkoutPill } from "./workout-pill";
+import { WorkoutPhoto } from "./workout-photo";
 import { WorkoutForm } from "./workout-form";
 import { useChatContext } from "@/lib/chat-context";
 import { normalizeEventFocus } from "@/lib/event-focus";
@@ -21,9 +23,9 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
-  const [editData, setEditData] = useState({
+  const initialData = {
     date: workout.date,
     date_iso: workout.date_iso,
     workout_type: workout.workout_type,
@@ -33,7 +35,8 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
     personal_notes: workout.personal_notes,
     raw_text: workout.raw_text || "",
     flags: workout.flags || [],
-  });
+  };
+  const [editData, setEditData] = useState(initialData);
 
   const { attachWorkout } = useChatContext();
 
@@ -53,39 +56,33 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
     return () => document.removeEventListener("mousedown", handleTap);
   }, [menuOpen]);
 
-  async function handleSave() {
+  async function handleSave(entry: ExtractedWorkout, path?: string) {
+    if (saving) return;
+    if (!isValidDateIso(entry.date_iso)) {
+      setSaveError("Pick a valid date before saving.");
+      return;
+    }
     setSaving(true);
-    setSaveError(false);
-    const normalizedEditData = {
-      ...editData,
-      event_focus: normalizeEventFocus(editData.event_focus),
-    };
-    // Server write funnel: persists the edit AND re-embeds it (server-only OpenAI key).
-    const res = await fetch("/api/workouts", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: workout.id,
-        date: normalizedEditData.date,
-        date_iso: normalizedEditData.date_iso || null,
-        workout_type: normalizedEditData.workout_type,
-        event_focus: normalizedEditData.event_focus,
-        exercises: normalizedEditData.exercises,
-        technical_cues: normalizedEditData.technical_cues,
-        personal_notes: normalizedEditData.personal_notes,
-        raw_text: normalizedEditData.raw_text,
-        flags: normalizedEditData.flags,
-      }),
-    });
-
-    setSaving(false);
-
-    if (res.ok) {
-      onUpdate({ ...workout, ...normalizedEditData });
+    setSaveError("");
+    try {
+      const res = await fetch("/api/workouts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...entry,
+          id: workout.id,
+          event_focus: normalizeEventFocus(entry.event_focus),
+          image_path: path,
+        }),
+      });
+      if (!res.ok) throw new Error("Update failed");
+      const { workout: saved } = await res.json();
+      onUpdate({ ...workout, ...saved });
       setEditing(false);
-    } else {
-      // Keep the user in the form with their edits intact and tell them it failed.
-      setSaveError(true);
+    } catch {
+      setSaveError("Couldn’t save this entry. Check your connection and try again.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -96,6 +93,7 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
         <div className="flex items-center justify-between mb-4">
           <p className="text-label">editing</p>
           <button
+            disabled={saving}
             onClick={() => setEditing(false)}
             className="w-[32px] h-[32px] flex items-center justify-center rounded-full active:bg-[var(--color-surface)] transition-colors"
             aria-label="Cancel"
@@ -108,13 +106,14 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
         </div>
         <WorkoutForm
           workout={editData}
+          imagePath={workout.image_path}
           onChange={setEditData}
           onSave={handleSave}
           saving={saving}
         />
         {saveError && (
           <p className="mt-3 text-[13px] text-[var(--color-danger)]">
-            Couldn&apos;t save — check your connection and try again.
+            {saveError}
           </p>
         )}
       </div>
@@ -177,6 +176,8 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
                 onClick={(e) => {
                   e.stopPropagation();
                   setMenuOpen(false);
+                  setEditData(initialData);
+                  setSaveError("");
                   setEditing(true);
                 }}
                 className="w-full flex items-center gap-2.5 px-3 py-2.5 text-[13px] active:bg-white/5 transition-colors"
@@ -231,7 +232,7 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
           <div className="space-y-0.5">
             {exercisePreview.map((ex, i) => (
               <p key={i} className="text-[14px] text-[var(--color-secondary)]">
-                {ex.description}
+                {exerciseLabel(ex)}
                 {ex.times?.length > 0 && (
                   <span className="text-[var(--color-muted)]">
                     {" "}&mdash; {ex.times.join(", ")}
@@ -267,7 +268,7 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
                 key={i}
                 className="pl-3 border-l-[2px] border-[var(--color-border)]"
               >
-                <p className="text-body">{ex.description}</p>
+                <p className="text-body">{exerciseLabel(ex)}</p>
                 {(ex.times?.length > 0 || ex.rest) && (
                   <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-0.5">
                     {ex.times?.length > 0 && (
@@ -290,6 +291,8 @@ export function WorkoutCard({ workout, onDelete, onUpdate, onOpenChat, defaultEx
               </div>
             ))}
           </div>
+
+          {workout.image_path && <WorkoutPhoto path={workout.image_path} />}
 
           {/* Cues */}
           {workout.technical_cues?.length > 0 && (

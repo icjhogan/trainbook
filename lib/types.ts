@@ -1,4 +1,6 @@
 export interface Exercise {
+  kind?: "lift";
+  load?: string | null;
   description: string;
   distance: string | null;
   reps: number | null;

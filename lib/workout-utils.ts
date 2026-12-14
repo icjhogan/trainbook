@@ -1,5 +1,12 @@
 import type { Exercise, Workout } from "./types";
 
+export function exerciseLabel(ex: Exercise): string {
+  if (ex.kind !== "lift") return ex.description;
+  const volume = ex.sets && ex.reps ? `${ex.sets} × ${ex.reps}`
+    : ex.sets ? `${ex.sets} sets` : ex.reps ? `${ex.reps} reps` : "";
+  return [ex.description, volume, ex.load].filter(Boolean).join(" · ");
+}
+
 export function buildSummary(workout: Partial<Workout>): string {
   const parts: string[] = [];
 
@@ -10,7 +17,7 @@ export function buildSummary(workout: Partial<Workout>): string {
   parts[0] += ".";
 
   for (const ex of workout.exercises || []) {
-    let s = ex.description;
+    let s = exerciseLabel(ex);
     if (ex.times?.length) {
       s += ` (times: ${ex.times.join(", ")})`;
     }
@@ -110,6 +117,8 @@ function workoutSearchText(w: Workout): string {
     ...(w.technical_cues || []),
     ...(w.exercises || []).flatMap((e) => [
       e.description,
+      e.kind || "",
+      e.load || "",
       e.distance || "",
       e.reps == null ? "" : String(e.reps),
       e.sets == null ? "" : String(e.sets),

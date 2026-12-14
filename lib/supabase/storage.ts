@@ -18,7 +18,3 @@ export async function uploadWorkoutImage(
   if (error) throw error;
   return fileName;
 }
-
-// NOTE: getImageUrl/getSignedUrl were removed as dead code. The workout-images bucket is
-// private, so getPublicUrl never worked; the extract route mints signed URLs inline. Add a
-// helper back here if a component ever needs to display stored images.

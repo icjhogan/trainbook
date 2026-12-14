@@ -1,6 +1,8 @@
 "use client";
 
+import { exerciseLabel } from "@/lib/workout-utils";
 import type { Workout } from "@/lib/types";
+import { WorkoutPhoto } from "./workout-photo";
 import { WorkoutPill } from "./workout-pill";
 
 // Read-only expanded view of a single workout, mirroring the feed's expanded training-day
@@ -33,7 +35,7 @@ export function WorkoutDetail({ workout, onClose }: { workout: Workout; onClose:
         <div className="mt-5 space-y-3">
           {workout.exercises?.map((ex, i) => (
             <div key={i} className="pl-3 border-l-[2px] border-[var(--color-border)]">
-              <p className="text-body">{ex.description}</p>
+              <p className="text-body">{exerciseLabel(ex)}</p>
               {(ex.times?.length > 0 || ex.rest) && (
                 <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-0.5">
                   {ex.times?.length > 0 && (
@@ -48,6 +50,8 @@ export function WorkoutDetail({ workout, onClose }: { workout: Workout; onClose:
             </div>
           ))}
         </div>
+
+        {workout.image_path && <WorkoutPhoto path={workout.image_path} />}
 
         {workout.technical_cues?.length > 0 && (
           <div className="mt-5">
